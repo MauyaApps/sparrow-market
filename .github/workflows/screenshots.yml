@@ -55,7 +55,8 @@ jobs:
             adb shell input keyevent 82
             adb shell am start -n com.sparrowmarket.store/.MainActivity
             sleep 8
-            adb exec-out screencap -p > main-${{ matrix.api-level }}.png
+                        adb shell screencap -p /sdcard/main-${{ matrix.api-level }}.png
+            adb pull /sdcard/main-${{ matrix.api-level }}.png .
             adb logcat -d -s AndroidRuntime:E > crash-${{ matrix.api-level }}.txt
 
       - uses: actions/upload-artifact@v4
