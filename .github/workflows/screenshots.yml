@@ -54,10 +54,10 @@ jobs:
             adb install app-debug.apk
             adb shell input keyevent 82
             adb shell am start -n com.sparrowmarket.store/.MainActivity
-            sleep 8
-                        adb shell screencap -p /sdcard/main-${{ matrix.api-level }}.png
-            adb pull /sdcard/main-${{ matrix.api-level }}.png .
+            sleep 15
             adb logcat -d -s AndroidRuntime:E > crash-${{ matrix.api-level }}.txt
+            adb shell screencap -p /data/local/tmp/main-${{ matrix.api-level }}.png
+            adb pull /data/local/tmp/main-${{ matrix.api-level }}.png .
 
       - uses: actions/upload-artifact@v4
         if: always()
