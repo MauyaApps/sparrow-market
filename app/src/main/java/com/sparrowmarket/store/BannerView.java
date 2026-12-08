@@ -64,13 +64,17 @@ final class BannerView extends View {
         float size = h * 0.56f;
         float left = w * 0.06f;
         float top = (h - size) / 2f;
-        if (!fresh) {
+        if (!fresh && app.icon == null) {
             p.setColor(0x55000000);
             r.set(left + size * 0.04f, top + size * 0.06f, left + size * 1.04f, top + size * 1.06f);
             c.drawRoundRect(r, size * 0.2f, size * 0.2f, p);
         }
         r.set(left, top, left + size, top + size);
-        Util.drawIcon(c, p, r, Util.lighten(base, fresh ? 0.45f : 0.3f), app.letter(), fresh);
+        if (app.icon != null) {
+            Util.drawAppIcon(c, p, r, app, fresh);
+        } else {
+            Util.drawIcon(c, p, r, Util.lighten(base, fresh ? 0.45f : 0.3f), app.letter(), fresh);
+        }
 
         float x0 = left + size + w * 0.05f;
         float avail = w - x0 - w * 0.05f;

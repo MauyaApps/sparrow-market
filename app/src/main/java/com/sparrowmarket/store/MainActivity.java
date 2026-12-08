@@ -39,12 +39,41 @@ public class MainActivity extends Activity {
     private String query = "";
     private EditText searchBox;
     private AppAdapter adapter;
+    private String status = "Loading catalog...";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        all = Catalog.load(this);
+        all = Catalog.cached(this);
         build();
+        refreshAsync();
+    }
+
+    private void refreshAsync() {
+        new Thread(new Runnable() {
+            public void run() {
+                boolean ok = Catalog.refresh(MainActivity.this);
+                final ArrayList<AppInfo> fresh = Catalog.cached(MainActivity.this);
+                for (int i = 0; i < fresh.size(); i++) {
+                    AppInfo a = fresh.get(i);
+                    if (a.icon == null && Icons.download(MainActivity.this, a)) {
+                        a.icon = Icons.disk(MainActivity.this, a);
+                    }
+                }
+                if (!ok && fresh.isEmpty()) {
+                    status = "Could not load the catalog. Check your connection.";
+                }
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (isFinishing()) {
+                            return;
+                        }
+                        all = fresh;
+                        build();
+                    }
+                });
+            }
+        }).start();
     }
 
     private int dp(float v) {
@@ -260,7 +289,7 @@ public class MainActivity extends Activity {
     private View buildHeader() {
         LinearLayout h = new LinearLayout(this);
         h.setOrientation(LinearLayout.VERTICAL);
-        if (tab != 2) {
+        if (tab != 2 && hasFeatured()) {
             h.addView(section("Featured"));
             int sw = getResources().getDisplayMetrics().widthPixels;
             int bw = look.fresh ? (int) (sw * 0.82f) : sw - dp(16);
@@ -291,15 +320,25 @@ public class MainActivity extends Activity {
             h.addView(hs, new LinearLayout.LayoutParams(MATCH, WRAP));
         }
         h.addView(section(tab == 0 ? "Top apps" : (tab == 1 ? "Top games" : "Downloads")));
-        if (tab == 2) {
+        if (tab == 2 || all.isEmpty()) {
             TextView note = new TextView(this);
-            note.setText("Nothing downloaded yet.");
+            note.setText(tab == 2 ? "Nothing downloaded yet." : status);
             note.setTextColor(look.text2);
             note.setTextSize(15);
             note.setPadding(dp(14), dp(16), dp(14), dp(16));
             h.addView(note);
         }
         return h;
+    }
+
+    private boolean hasFeatured() {
+        String cat = tab == 0 ? "apps" : "games";
+        for (int i = 0; i < all.size(); i++) {
+            if (all.get(i).featured && all.get(i).category.equals(cat)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void openDetail(AppInfo a) {

@@ -1,5 +1,7 @@
 package com.sparrowmarket.store;
 
+import android.graphics.Bitmap;
+
 final class AppInfo {
     String id = "";
     String name = "";
@@ -11,6 +13,16 @@ final class AppInfo {
     String minAndroid = "";
     String tagline = "";
     String description = "";
+    String license = "";
+    String releaseDate = "";
+    // where the files live (all names follow the rule <package>_<versionCode>...)
+    String repo = "";
+    String tag = "";
+    String base = "";
+    String apkName = "";
+    String sha256 = "";
+    int iconSize = 96;
+    Bitmap icon;
     float rating;
     int color;
     boolean featured;

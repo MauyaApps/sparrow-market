@@ -47,6 +47,19 @@ final class Util {
         return s;
     }
 
+    /** Draws the real icon of the app if it is loaded, otherwise the letter tile. */
+    static void drawAppIcon(Canvas c, Paint p, RectF r, AppInfo a, boolean fresh) {
+        if (a.icon != null) {
+            p.setShader(null);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFFFFFFFF);
+            p.setFilterBitmap(true);
+            c.drawBitmap(a.icon, null, r, p);
+        } else {
+            drawIcon(c, p, r, a.color, a.letter(), fresh);
+        }
+    }
+
     /** Draws an app icon: classic = glossy with bevel, fresh = flat. Uses the given paint. */
     static void drawIcon(Canvas c, Paint p, RectF r, int color, String letter, boolean fresh) {
         float rad = Math.min(r.width(), r.height()) * (fresh ? 0.16f : 0.2f);

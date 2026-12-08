@@ -31,7 +31,7 @@ public class DetailActivity extends Activity {
         super.onCreate(savedInstanceState);
         look = Look.load(this);
         String id = getIntent().getStringExtra("id");
-        ArrayList<AppInfo> list = Catalog.load(this);
+        ArrayList<AppInfo> list = Catalog.cached(this);
         AppInfo found = null;
         for (int i = 0; i < list.size(); i++) {
             if (list.get(i).id.equals(id)) {
@@ -107,7 +107,7 @@ public class DetailActivity extends Activity {
         stars.set(app.rating, look.starOn, look.starOff);
         rate.addView(stars, new LinearLayout.LayoutParams(WRAP, WRAP));
         TextView rt = text(13, false, look.text2);
-        rt.setText("  " + app.rating);
+        rt.setText(app.rating > 0 ? "  " + app.rating : "  No ratings yet");
         rate.addView(rt);
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(WRAP, WRAP);
         rl.topMargin = dp(4);
@@ -152,6 +152,12 @@ public class DetailActivity extends Activity {
         col.addView(infoRow("Size", app.size));
         col.addView(infoRow("Requires Android", app.minAndroid + " and up"));
         col.addView(infoRow("Price", app.price));
+        if (app.releaseDate.length() > 0) {
+            col.addView(infoRow("Released", app.releaseDate));
+        }
+        if (app.license.length() > 0) {
+            col.addView(infoRow("License", app.license));
+        }
 
         sv.addView(col);
         root.addView(sv, new LinearLayout.LayoutParams(MATCH, 0, 1f));
