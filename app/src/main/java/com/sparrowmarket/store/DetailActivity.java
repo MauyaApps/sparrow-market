@@ -1,6 +1,12 @@
 package com.sparrowmarket.store;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
+import android.content.pm.ApplicationInfo;
+import android.os.Build;
+import android.os.Handler;
+import java.io.File;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -21,6 +27,11 @@ public class DetailActivity extends Activity {
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
 
     private Look look;
+    private TextView installBtn;
+    private String installLabel = "Install";
+    private boolean busy;
+    private BroadcastReceiver installReceiver;
+    private final Handler ui = new Handler();
 
     private int dp(float v) {
         return Util.dp(this, v);
@@ -118,7 +129,9 @@ public class DetailActivity extends Activity {
         col.addView(head, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         TextView btn = new TextView(this);
-        btn.setText(look.fresh ? "INSTALL" : "Install");
+        installLabel = look.fresh ? "INSTALL" : "Install";
+        installBtn = btn;
+        btn.setText(installLabel);
         btn.setGravity(Gravity.CENTER);
         btn.setTextSize(16);
         btn.setTextColor(0xFFFFFFFF);
@@ -134,7 +147,7 @@ public class DetailActivity extends Activity {
         }
         btn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                Toast.makeText(DetailActivity.this, "Downloading is not connected yet in this build.", Toast.LENGTH_SHORT).show();
+                startInstall(app);
             }
         });
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(MATCH, dp(48));
@@ -162,6 +175,82 @@ public class DetailActivity extends Activity {
         sv.addView(col);
         root.addView(sv, new LinearLayout.LayoutParams(MATCH, 0, 1f));
         setContentView(root);
+
+        if (Build.VERSION.SDK_INT >= 24) {
+            installReceiver = new SessionInstall.Result();
+            registerReceiver(installReceiver, new IntentFilter(SessionInstall.ACTION));
+        }
+        boolean debuggable = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        if (debuggable && getIntent().getBooleanExtra("auto", false)) {
+            startInstall(app);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (installReceiver != null) {
+            unregisterReceiver(installReceiver);
+        }
+    }
+
+    private void resetButton() {
+        busy = false;
+        installBtn.setText(installLabel);
+    }
+
+    private void fail(String msg) {
+        resetButton();
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+    }
+
+    /** Download through the Worker, check the checksum, then open the system installer. */
+    private void startInstall(final AppInfo app) {
+        if (busy) {
+            return;
+        }
+        final File out = Installer.apkFile(this, app);
+        if (out == null) {
+            fail("The catalog entry has a bad file name.");
+            return;
+        }
+        busy = true;
+        installBtn.setText("Downloading 0%");
+        new Thread(new Runnable() {
+            public void run() {
+                final String err = Installer.download(DetailActivity.this, app, out, new Installer.Progress() {
+                    public void onProgress(final int pc) {
+                        ui.post(new Runnable() {
+                            public void run() {
+                                installBtn.setText("Downloading " + pc + "%");
+                            }
+                        });
+                    }
+                });
+                ui.post(new Runnable() {
+                    public void run() {
+                        if (isFinishing()) {
+                            return;
+                        }
+                        if (err != null) {
+                            fail(err);
+                            return;
+                        }
+                        installBtn.setText("Opening installer...");
+                        try {
+                            Installer.install(DetailActivity.this, out);
+                            ui.postDelayed(new Runnable() {
+                                public void run() {
+                                    resetButton();
+                                }
+                            }, 3000);
+                        } catch (Exception e) {
+                            fail("Could not start the installer.");
+                        }
+                    }
+                });
+            }
+        }).start();
     }
 
     private TextView text(float sp, boolean bold, int color) {
