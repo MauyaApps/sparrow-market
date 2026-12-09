@@ -1,0 +1,128 @@
+name: Install test
+
+# Manual run: builds the store, starts it in emulators (Android 4.4, 5.1, 8.0), opens the F-Droid Classic page,
+# lets the store download the APK, taps the system "Install" button and checks that the app really got installed.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debug-apk-install
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+  test:
+    needs: apk
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [19, 22, 26]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: debug-apk-install
+
+      - name: Helper that taps a button by its text
+        run: |
+          cat > tap.py <<'EOF'
+          import re, subprocess, sys, time
+          import xml.etree.ElementTree as ET
+
+          labels = [a.lower() for a in sys.argv[1:]]
+
+          def adb(*args):
+              return subprocess.run(["adb"] + list(args), stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, universal_newlines=True).stdout
+
+          for attempt in range(6):
+              adb("shell", "uiautomator", "dump", "/data/local/tmp/ui.xml")
+              adb("pull", "/data/local/tmp/ui.xml", "ui.xml")
+              try:
+                  root = ET.parse("ui.xml").getroot()
+              except Exception as e:
+                  print("cannot read the screen dump:", e)
+                  time.sleep(3)
+                  continue
+              for node in root.iter("node"):
+                  text = (node.get("text") or "").strip().lower()
+                  if text in labels:
+                      m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds") or "")
+                      if m:
+                          x1, y1, x2, y2 = [int(v) for v in m.groups()]
+                          print("tapping", repr(text), "at", (x1 + x2) // 2, (y1 + y2) // 2)
+                          adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+                          sys.exit(0)
+              time.sleep(3)
+          print("no button with text", labels, "found")
+          EOF
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install through the store
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: x86
+          target: default
+          script: |
+            adb install -r app-debug.apk
+            adb shell settings put global install_non_market_apps 1
+            adb shell appops set com.sparrowmarket.store REQUEST_INSTALL_PACKAGES allow || true
+            adb shell input keyevent 82
+            adb shell am start -n com.sparrowmarket.store/.MainActivity
+            sleep 40
+            adb shell am start -n com.sparrowmarket.store/.DetailActivity --es id eu.bubu1.fdroidclassic --ez auto true
+            sleep 50
+            adb shell screencap -p /data/local/tmp/1-prompt-${{ matrix.api-level }}.png
+            adb pull /data/local/tmp/1-prompt-${{ matrix.api-level }}.png .
+            python3 tap.py next install
+            sleep 3
+            python3 tap.py install
+            sleep 30
+            adb shell screencap -p /data/local/tmp/2-after-${{ matrix.api-level }}.png
+            adb pull /data/local/tmp/2-after-${{ matrix.api-level }}.png .
+            adb shell pm list packages > packages-${{ matrix.api-level }}.txt
+            adb shell run-as com.sparrowmarket.store ls -l files cache > files-${{ matrix.api-level }}.txt || true
+            adb logcat -d -s AndroidRuntime:E Sparrow:V PackageInstaller:V > log-${{ matrix.api-level }}.txt
+
+      - name: Result
+        if: always()
+        run: |
+          echo "=== Android API ${{ matrix.api-level }} ==="
+          if grep -q "eu.bubu1.fdroidclassic" packages-${{ matrix.api-level }}.txt; then echo "INSTALLED: eu.bubu1.fdroidclassic"; else echo "NOT INSTALLED"; fi
+          echo "--- store log"
+          grep -i "sparrow\|parse\|install" log-${{ matrix.api-level }}.txt | head -40 || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: install-api-${{ matrix.api-level }}
+          path: |
+            1-prompt-*.png
+            2-after-*.png
+            packages-*.txt
+            files-*.txt
+            log-*.txt
