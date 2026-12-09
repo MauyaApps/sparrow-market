@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
+import android.util.Log;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -21,14 +23,33 @@ final class Installer {
 
     private Installer() {}
 
+    /**
+     * Where the downloaded APK is kept. Android 5+ installs through a PackageInstaller session that reads the
+     * file inside this app, so any private folder is fine. Android 2-4 hand the file to the system installer,
+     * which must be able to read it ("There was a problem parsing the package" means it could not): there the
+     * file goes to the shared storage when that is really mounted, otherwise to the app's files folder, which
+     * those old versions allow other apps to enter, and it is made readable for everyone (see download()).
+     */
     static File apkFile(Context c, AppInfo a) {
         if (a.apkName.length() == 0 || a.apkName.indexOf('/') >= 0 || a.apkName.indexOf("..") >= 0) {
             return null;
         }
-        File dir = c.getExternalFilesDir(null);
-        if (dir == null) {
+        File dir;
+        if (Build.VERSION.SDK_INT >= 21) {
             dir = c.getCacheDir();
+        } else {
+            dir = null;
+            if (Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState())) {
+                File ext = c.getExternalFilesDir(null);
+                if (ext != null && (ext.isDirectory() || ext.mkdirs()) && ext.canWrite()) {
+                    dir = ext;
+                }
+            }
+            if (dir == null) {
+                dir = c.getFilesDir();
+            }
         }
+        Log.i("Sparrow", "apk folder: " + dir);
         return new File(dir, a.apkName);
     }
 
@@ -80,8 +101,12 @@ final class Installer {
                 out.delete();
                 return "The downloaded file does not match its checksum. It was deleted.";
             }
+            if (Build.VERSION.SDK_INT >= 9) {
+                out.setReadable(true, false); // the system installer is another app and must be able to read it
+            }
             return null;
         } catch (Exception e) {
+            Log.w("Sparrow", "download failed: " + e);
             out.delete();
             return "Download failed. Check your connection.";
         } finally {
@@ -91,9 +116,9 @@ final class Installer {
         }
     }
 
-    /** Android 7+ uses a PackageInstaller session (no file:// sharing), older versions open the APK directly. */
+    /** Android 5+ uses a PackageInstaller session (no file sharing needed), older versions open the APK directly. */
     static void install(Activity act, File apk) throws Exception {
-        if (Build.VERSION.SDK_INT >= 24) {
+        if (Build.VERSION.SDK_INT >= 21) {
             SessionInstall.install(act, apk);
         } else {
             Intent i = new Intent(Intent.ACTION_VIEW);

@@ -176,7 +176,7 @@ public class DetailActivity extends Activity {
         root.addView(sv, new LinearLayout.LayoutParams(MATCH, 0, 1f));
         setContentView(root);
 
-        if (Build.VERSION.SDK_INT >= 24) {
+        if (Build.VERSION.SDK_INT >= 21) {
             installReceiver = new SessionInstall.Result();
             registerReceiver(installReceiver, new IntentFilter(SessionInstall.ACTION));
         }
