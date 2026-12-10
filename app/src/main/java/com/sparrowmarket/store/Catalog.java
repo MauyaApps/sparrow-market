@@ -16,7 +16,7 @@ import java.util.ArrayList;
 import java.util.Locale;
 
 /**
- * Catalog from the Sparrow Worker (GET /catalog). The last good answer is kept in a file,
+ * Catalog from the Sparrow Worker (GET /catalog.signed, checked with the catalog public key). The last good answer is kept in a file,
  * so the store still shows apps without a connection.
  * Files of an app follow the rule: <base>.apk, <base>.json, <base>_icon-<size>.png
  * where <base> = <package>_<versionCode>; the Worker sends "base" for every card.
@@ -65,17 +65,55 @@ final class Catalog {
         }
     }
 
-    /** Downloads the catalog and keeps it. Call from a background thread. */
+    private static File seqFile(Context c) {
+        return new File(c.getFilesDir(), "catalog.seq");
+    }
+
+    private static long readSeq(Context c) {
+        try {
+            File f = seqFile(c);
+            if (!f.exists()) {
+                return 0;
+            }
+            FileInputStream in = new FileInputStream(f);
+            byte[] buf = new byte[32];
+            int n = in.read(buf);
+            in.close();
+            return n > 0 ? Long.parseLong(new String(buf, 0, n, "US-ASCII").trim()) : 0;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static void writeFile(File f, byte[] data) throws Exception {
+        FileOutputStream out = new FileOutputStream(f);
+        out.write(data);
+        out.close();
+    }
+
+    /**
+     * Downloads the signed catalog (GET /catalog.signed), checks the signature and keeps it.
+     * An unsigned, wrongly signed or older (smaller seq) catalog is rejected and the saved one stays.
+     * Call from a background thread.
+     */
     static boolean refresh(Context c) {
-        byte[] data = get(BASE + "/catalog");
+        byte[] data = get(BASE + "/catalog.signed");
         if (data == null) {
             return false;
         }
+        byte[] json = CatalogSig.open(data);
+        if (json == null) {
+            return false;
+        }
         try {
-            new JSONObject(new String(data, "UTF-8")).getJSONArray("apps");
-            FileOutputStream out = new FileOutputStream(cacheFile(c));
-            out.write(data);
-            out.close();
+            JSONObject o = new JSONObject(new String(json, "UTF-8"));
+            o.getJSONArray("apps");
+            long seq = o.optLong("seq", 0);
+            if (seq <= 0 || seq < readSeq(c)) {
+                return false;
+            }
+            writeFile(cacheFile(c), json);
+            writeFile(seqFile(c), String.valueOf(seq).getBytes("US-ASCII"));
             return true;
         } catch (Exception e) {
             return false;
